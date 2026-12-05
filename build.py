@@ -11,7 +11,7 @@ NAME = "ChordSwitcher"
 
 
 def main():
-    for module in ("flet_cli", "flet_desktop", "PyInstaller", "PIL"):
+    for module in ("flet_cli", "flet_desktop", "PyInstaller", "PIL", "rtmidi2"):
         if importlib.util.find_spec(module) is None:
             sys.exit(f"{module} is missing. Run: \"{sys.executable}\" -m pip install "
                      f"-r \"{ROOT / 'requirements.txt'}\" \"flet[cli]\" pyinstaller")
