@@ -15,7 +15,9 @@ import guitar_drawer
 import piano_drawer
 
 # The kinds of chord, each with an example of how it is written
-CHORD_KINDS = {"Major": "", "Minor": "-", "Seventh": "7", "Augmented": "+", "Diminished": "°"}
+CHORD_KINDS = {"Major": "", "Minor": "-", "Augmented": "+", "Diminished": "°", "Seventh": "7"}
+# The kinds of seventh chord, picked under Seventh. Dominant is the one Seventh alone used to mean.
+SEVENTH_KINDS = {"Dominant": "7", "Major": "M7", "Minor": "-7", "Half-diminished": "ø7", "Diminished": "°7"}
 ROOTS = ["c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"]
 
 # The module that draws the chords of each instrument, in the order of the menu
@@ -56,6 +58,7 @@ class Settings:
         self.interval = 3
         self.show_help = True
         self.kinds = {"Major"}
+        self.sevenths = {"Dominant"}  # The kinds of seventh, when Seventh is picked
         # MIDI, for the piano
         self.midi_device = None  # The name of the picked input, or None for no MIDI
         self.strict = False  # Strict: each note once, in the shown inversion
@@ -82,8 +85,20 @@ class Settings:
         """Whether MIDI applies: it is for the piano, and only with an input picked."""
         return self.drawer is piano_drawer and self.midi_device is not None
 
+    def qualities(self):
+        """The qualities of the picked kinds of chord, with the picked sevenths in place of Seventh."""
+        qualities = []
+        for kind in CHORD_KINDS:
+            if kind not in self.kinds:
+                continue
+            if kind == "Seventh":
+                qualities += [SEVENTH_KINDS[name] for name in SEVENTH_KINDS if name in self.sevenths]
+            else:
+                qualities.append(CHORD_KINDS[kind])
+        return qualities
+
     def chords(self):
-        return [root + CHORD_KINDS[kind] for kind in CHORD_KINDS if kind in self.kinds for root in ROOTS]
+        return [root + quality for quality in self.qualities() for root in ROOTS]
 
     def caption(self):
         """The instrument and its options, shown at the top of the practice view."""
@@ -105,6 +120,7 @@ class Settings:
             "interval": self.interval,
             "show_help": self.show_help,
             "kinds": [kind for kind in CHORD_KINDS if kind in self.kinds],
+            "sevenths": [name for name in SEVENTH_KINDS if name in self.sevenths],
             "midi_device": self.midi_device,
             "strict": self.strict,
             "sustain": self.sustain,
@@ -138,6 +154,9 @@ class Settings:
         kinds = data.get("kinds")
         if isinstance(kinds, list) and all(kind in CHORD_KINDS for kind in kinds):
             self.kinds = set(kinds)
+        sevenths = data.get("sevenths")
+        if isinstance(sevenths, list) and all(name in SEVENTH_KINDS for name in sevenths):
+            self.sevenths = set(sevenths)
         for name in ("show_help", "strict", "sustain"):
             if isinstance(data.get(name), bool):
                 setattr(self, name, data[name])

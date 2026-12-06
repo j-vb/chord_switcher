@@ -20,7 +20,7 @@ import fretted_drawer
 import midi_input
 import piano_drawer
 from settings import (
-    ADVANCE_MODES, CHORD_KINDS, DEPTH_LABELS, DRAWERS, FRETBOARD_DRAWERS, MAX_INTERVAL, MIN_INTERVAL, Settings,
+    ADVANCE_MODES, CHORD_KINDS, DEPTH_LABELS, SEVENTH_KINDS, DRAWERS, FRETBOARD_DRAWERS, MAX_INTERVAL, MIN_INTERVAL, Settings,
 )
 
 # Short names for the menus
@@ -290,16 +290,40 @@ class App:
             )
 
         depth_field = field("How deep on the fretboard", depth_button())
-        def pick_inversions(e):
-            s.inversions = {int(v) for v in e.control.selected}
-            s.save()
+        # Inversions are chips that each turn one on or off. A multi-select SegmentedButton
+        # sometimes worked out a click from an old selection and dropped several at once.
+        all_inversions = set(range(len(INVERSION_LABELS)))
 
-        inversion_field = field("Inversions", ft.SegmentedButton(
-            segments=segments(range(4), INVERSION_LABELS),
-            selected=[str(n) for n in sorted(s.inversions)],
-            allow_multiple_selection=True,
-            on_change=pick_inversions,
-        ))
+        def set_inversions(numbers):
+            """Pick these inversions, at least one, and redraw the chips: All follows the
+            others, and a chip keeps its own state when changed from its event."""
+            if numbers:
+                s.inversions = numbers
+                s.save()
+            inversion_row.controls = inversion_chips()
+            inversion_row.update()
+
+        def chip(label, selected, on_select):
+            return ft.Chip(
+                label=ft.Text(label, size=14),
+                selected=selected,
+                show_checkmark=False,
+                on_select=on_select,
+                shape=ft.RoundedRectangleBorder(radius=12),
+            )
+
+        def inversion_chips():
+            # All picks every inversion, and clicked again goes back to root position only
+            every = s.inversions == all_inversions
+            chips = [chip("All", every, lambda _: set_inversions({0} if every else set(all_inversions)))]
+            for number in sorted(all_inversions):
+                chips.append(chip(INVERSION_LABELS[number], number in s.inversions,
+                                  lambda e, n=number: set_inversions(
+                                      s.inversions | {n} if e.control.selected else s.inversions - {n})))
+            return chips
+
+        inversion_row = ft.Row(inversion_chips(), wrap=True, spacing=6, run_spacing=6)
+        inversion_field = field("Inversions", inversion_row)
         midi_fields = self.midi_fields()
 
         # A tuning switch for instruments with more than one common tuning
@@ -379,6 +403,8 @@ class App:
             def toggle(e):
                 (s.kinds.add if e.control.selected else s.kinds.discard)(kind)
                 s.save()
+                if kind == "Seventh":
+                    seventh_chips.visible = kind in s.kinds
                 refresh_start()
                 self.page.update()
 
@@ -394,10 +420,39 @@ class App:
                 padding=ft.Padding.symmetric(horizontal=8, vertical=10),
             )
 
+        def seventh_chip(name):
+            """A kind of seventh, picked under Seventh."""
+            def toggle(e):
+                (s.sevenths.add if e.control.selected else s.sevenths.discard)(name)
+                s.save()
+                refresh_start()
+                self.page.update()
+
+            return ft.Chip(
+                label=ft.Row([ft.Text(name, size=14),
+                              ft.Text(chart_common.chord_title("c" + SEVENTH_KINDS[name]), size=14,
+                                      color=ft.Colors.ON_SURFACE_VARIANT, style=SYMBOLS)],
+                             spacing=6, tight=True),
+                selected=name in s.sevenths,
+                show_checkmark=False,
+                on_select=toggle,
+                shape=ft.RoundedRectangleBorder(radius=12),
+            )
+
+        # The kinds of seventh, shown under Seventh while it is picked
+        seventh_chips = ft.Row([seventh_chip(name) for name in SEVENTH_KINDS], wrap=True, spacing=6, run_spacing=6,
+                               margin=ft.Margin.only(left=16), visible="Seventh" in s.kinds)
+
+        kind_controls = []
+        for kind in CHORD_KINDS:
+            kind_controls.append(kind_chip(kind))
+            if kind == "Seventh":
+                kind_controls.append(seventh_chips)
+
         chords = card(
             "Chords",
             ft.Text("Pick at least one", size=13, color=ft.Colors.ON_SURFACE_VARIANT),
-            ft.Column([kind_chip(kind) for kind in CHORD_KINDS], spacing=10, margin=ft.Margin.only(top=18),
+            ft.Column(kind_controls, spacing=10, margin=ft.Margin.only(top=18),
                       horizontal_alignment=ft.CrossAxisAlignment.STRETCH),
             expand=2,
         )
