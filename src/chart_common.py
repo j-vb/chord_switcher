@@ -12,14 +12,23 @@ from PIL import Image, ImageDraw, ImageFont
 LETTERS = "CDEFGAB"
 NATURALS = (0, 2, 4, 5, 7, 9, 11)  # Pitch class of each letter in LETTERS
 
-# Semitones above the root of the third, fifth and (optionally) seventh.
+# Semitones above the root of the third, fifth and (optionally) seventh. "7" is the
+# dominant seventh, and the other sevenths are major, minor, half-diminished and
+# diminished.
 QUALITIES = {
     "": (4, 7),
     "-": (3, 7),
     "7": (4, 7, 10),
     "+": (4, 8),
     "°": (3, 6),
+    "M7": (4, 7, 11),
+    "-7": (3, 7, 10),
+    "ø7": (3, 6, 10),
+    "°7": (3, 6, 9),
 }
+# How each quality is written after the root in a chord's display name
+QUALITY_SUFFIXES = {"": "", "-": "m", "7": "⁷", "+": "⁺", "°": "°",
+                    "M7": "maj⁷", "-7": "m⁷", "ø7": "ø⁷", "°7": "°⁷"}
 
 # Augmented chords on these roots are spelled with flats, as a sharp root would
 # need a double-sharp fifth.
@@ -129,7 +138,7 @@ def chord_title(chord):
     root, quality = split_chord_name(chord)
     name = FLAT_ROOTS.get(chord, root.upper())
     name = name.replace("#", "♯").replace("b", "♭")
-    return name + {"": "", "-": "m", "7": "⁷", "+": "⁺", "°": "°"}[quality]
+    return name + QUALITY_SUFFIXES[quality]
 
 
 # The chart is drawn this many times larger than shown, then scaled down.

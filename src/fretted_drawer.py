@@ -353,9 +353,13 @@ def figure_name(tuning, figure):
     return "Shape"
 
 
+# How shape names write the qualities that have named shapes
+SHAPE_SUFFIXES = {"": "", "-": "m", "7": "7", "M7": "maj7", "-7": "m7"}
+
+
 def shape_name(root, quality):
-    """The name of the shape a chord makes, such as "Am-shape" or "C7-shape"."""
-    return chart_common.chord_title(root) + {"": "", "-": "m", "7": "7"}[quality] + "-shape"
+    """The name of the shape a chord makes, such as "Am-shape", "C7-shape" or "Dmaj7-shape"."""
+    return chart_common.chord_title(root) + SHAPE_SUFFIXES[quality] + "-shape"
 
 
 def figure_colours(tuning):

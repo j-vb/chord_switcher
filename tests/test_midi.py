@@ -10,7 +10,7 @@ import chord_detect
 import midi_input
 import piano_drawer
 from chord_detect import CORRECT, INCOMPLETE, PENDING, SILENT, WRONG, HeldNotes, check, judge, name_chord
-from settings import CHORD_KINDS, ROOTS, Settings
+from settings import CHORD_KINDS, ROOTS, SEVENTH_KINDS, Settings
 
 CHORDS = [root + quality for root in ROOTS for quality in CHORD_KINDS.values()]
 C, E, G, B_FLAT = 60, 64, 67, 70
@@ -80,6 +80,22 @@ def test_strict_wants_each_note_once_in_the_shown_inversion():
 
 
 # Following the keys
+
+@pytest.mark.parametrize("chord", [root + quality for root in ROOTS for quality in SEVENTH_KINDS.values()])
+@pytest.mark.parametrize("inversion", range(4))
+def test_every_seventh_is_checked_in_each_inversion(chord, inversion):
+    notes = piano_drawer.chord_pitches(chord, inversion)
+    assert check(notes, chord, inversion, strict=True).status == CORRECT
+    other = piano_drawer.chord_pitches(chord, (inversion + 1) % 4)
+    match = check(other, chord, inversion, strict=True)
+    assert match.status == WRONG and match.inversion
+
+
+def test_a_diminished_seventh_is_named_after_its_bass():
+    # Its notes are the same from four roots, like an augmented chord's from three
+    assert name_chord([63, 66, 69, 72]) == ("d#°7", 0)
+    assert name_chord([60, 63, 66, 69]) == ("c°7", 0)
+
 
 def test_note_on_with_velocity_zero_is_a_note_off():
     held = HeldNotes(window=0)
@@ -285,6 +301,7 @@ def test_settings_survive_a_restart(tmp_path):
     settings.interval = 7
     settings.show_help = False
     settings.kinds = {"Minor", "Seventh"}
+    settings.sevenths = {"Major", "Half-diminished"}
     settings.midi_device = "Kawai ES120 1"
     settings.strict = settings.sustain = True
     settings.advance = "played"
@@ -299,7 +316,7 @@ def test_bad_saved_settings_fall_back_to_the_defaults(tmp_path):
     path.write_text("not json", encoding="utf-8")
     assert Settings.load(path).to_dict() == defaults
     path.write_text(json.dumps({"instrument": "Kazoo", "interval": 99, "depth": ["All", "Low (1–5)"],
-                                "inversions": [], "kinds": ["Sus"], "advance": "never", "strict": "yes",
+                                "inversions": [], "kinds": ["Sus"], "sevenths": ["Sixth"], "advance": "never", "strict": "yes",
                                 "midi_device": 3, "tunings": {"Guitar": "Drop D"}, "roll_window": -1}),
                     encoding="utf-8")
     assert Settings.load(path).to_dict() == defaults
@@ -309,3 +326,23 @@ def test_missing_settings_folder_is_made(tmp_path):
     path = tmp_path / "deeper" / "settings.json"
     Settings(path).save()
     assert json.loads(path.read_text(encoding="utf-8"))["instrument"] == "Piano"
+
+
+def test_seventh_picks_the_kinds_of_seventh():
+    settings = Settings()
+    settings.kinds = {"Major", "Seventh"}
+    assert settings.qualities() == ["", "7"]  # Dominant, as Seventh alone always meant
+    settings.sevenths = {"Diminished", "Minor"}
+    assert settings.qualities() == ["", "-7", "°7"]
+    assert len(settings.chords()) == 3 * len(ROOTS)
+    settings.sevenths = set()
+    assert settings.qualities() == [""]
+    settings.kinds = {"Minor"}
+    settings.sevenths = {"Major"}
+    assert settings.qualities() == ["-"]
+
+
+def test_old_settings_without_sevenths_keep_the_dominant(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"kinds": ["Seventh"]}), encoding="utf-8")
+    assert Settings.load(path).chords() == [root + "7" for root in ROOTS]

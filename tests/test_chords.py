@@ -12,7 +12,7 @@ import guitar_drawer
 import piano_drawer
 
 ROOTS = ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b")
-QUALITIES = ("", "-", "7", "+", "°")
+QUALITIES = tuple(chart_common.QUALITIES)
 CHORDS = [root + quality for root in ROOTS for quality in QUALITIES]
 TUNINGS = [(instrument, tuning) for instrument, tunings in fretted_drawer.INSTRUMENTS.items() for tuning in tunings]
 TUNING_IDS = [f"{instrument}/{tuning.name}" for instrument, tuning in TUNINGS]
@@ -155,6 +155,9 @@ GUITAR_STANDARD = {
     "c": "x 3 2 0 1 0", "a": "x 0 2 2 2 0", "g": "3 2 0 0 0 3", "e": "0 2 2 1 0 0", "d": "x x 0 2 3 2",
     "a-": "x 0 2 2 1 0", "e-": "0 2 2 0 0 0", "d-": "x x 0 2 3 1", "c7": "x 3 2 3 1 0", "g7": "3 2 0 0 0 1",
     "e7": "0 2 0 1 0 0", "a7": "x 0 2 0 2 0", "d7": "x x 0 2 1 2", "b7": "x 2 1 2 0 2", "f": "1 3 3 2 1 1",
+    "cM7": "x 3 2 0 0 0", "dM7": "x x 0 2 2 2", "eM7": "0 2 1 1 0 0", "fM7": "x x 3 2 1 0", "gM7": "3 2 0 0 0 2",
+    "aM7": "x 0 2 1 2 0", "a-7": "x 0 2 0 1 0", "d-7": "x x 0 2 1 1", "e-7": "0 2 0 0 0 0",
+    "bø7": "x 2 3 2 3 x", "dø7": "x x 0 1 1 1", "c°7": "x 3 4 2 4 x", "d°7": "x x 0 1 0 1",
 }
 
 
@@ -232,3 +235,20 @@ def test_charts_draw_with_only_the_bundled_fonts(no_system_fonts, chord):
     assert guitar_drawer.render_chord(chord).getbbox()
     for instrument, tuning in TUNINGS:
         assert fretted_drawer.render_chord(chord, instrument=instrument, tuning=tuning.name).getbbox()
+
+
+@pytest.mark.parametrize(("chord", "title", "notes"), [
+    ("cM7", "Cmaj⁷", ["C", "E", "G", "B"]),
+    ("c-7", "Cm⁷", ["C", "E♭", "G", "B♭"]),
+    ("cø7", "Cø⁷", ["C", "E♭", "G♭", "B♭"]),
+    ("c°7", "C°⁷", ["C", "E♭", "G♭", "B𝄫"]),
+    ("c7", "C⁷", ["C", "E", "G", "B♭"]),
+])
+def test_sevenths_are_named_and_spelled(chord, title, notes):
+    assert chart_common.chord_title(chord) == title
+    assert [piano_drawer.key_label(chord, p) for p in piano_drawer.chord_pitches(chord)] == notes
+
+
+def test_guitar_names_the_major_and_minor_seventh_shapes():
+    names = {name for _, name in guitar_drawer.VOICINGS["cM7"] + guitar_drawer.VOICINGS["a-7"]}
+    assert {"Cmaj7-shape", "Amaj7-shape", "Emaj7-shape", "Am7-shape", "Em7-shape"} <= names

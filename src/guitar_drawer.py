@@ -41,26 +41,50 @@ OPEN_VOICINGS = {
     "g7": ["3 2 0 0 0 1/3 2 0 0 0 1"],
     "a7": ["x 0 2 0 2 0/0 0 2 0 3 0"],
     "b7": ["x 2 1 2 0 2/0 2 1 3 0 4"],
+    "cM7": ["x 3 2 0 0 0/0 3 2 0 0 0"],
+    "dM7": ["x x 0 2 2 2/0 0 0 1 1 1"],
+    "eM7": ["0 2 1 1 0 0/0 3 1 2 0 0"],
+    "fM7": ["x x 3 2 1 0/0 0 3 2 1 0"],
+    "gM7": ["3 2 0 0 0 2/3 2 0 0 0 1"],
+    "aM7": ["x 0 2 1 2 0/0 0 2 1 3 0"],
+    "d-7": ["x x 0 2 1 1/0 0 0 2 1 1"],
+    "e-7": ["0 2 0 0 0 0/0 2 0 0 0 0"],
+    "a-7": ["x 0 2 0 1 0/0 0 2 0 1 0"],
+    "dø7": ["x x 0 1 1 1/0 0 0 1 1 1"],
+    "d°7": ["x x 0 1 0 1/0 0 0 1 0 2"],
 }
 
 # Movable shapes as (fret offsets, fingers) from the fret of the root, with None
-# for a muted string. The root is on the string at ROOT_STRING.
+# for a muted string. The root is on the string at ROOT_STRING. Shapes with frets
+# below the root have None as their fingers, which are worked out where they land.
 E_SHAPES = {
     "": ((0, 2, 2, 1, 0, 0), "1 3 4 2 1 1"),
     "-": ((0, 2, 2, 0, 0, 0), "1 3 4 1 1 1"),
     "7": ((0, 2, 0, 1, 0, 0), "1 3 1 2 1 1"),
+    "M7": ((0, 2, 1, 1, 0, 0), "1 4 2 3 1 1"),
+    "-7": ((0, 2, 0, 0, 0, 0), "1 3 1 1 1 1"),
+    "ø7": ((0, None, 0, 0, -1, None), None),
+    "°7": ((0, None, -1, 0, -1, None), None),
 }
 A_SHAPES = {
     "": ((None, 0, 2, 2, 2, 0), "0 1 3 3 3 1"),
     "-": ((None, 0, 2, 2, 1, 0), "0 1 3 4 2 1"),
     "7": ((None, 0, 2, 0, 2, 0), "0 1 3 1 4 1"),
     "°": ((None, 0, 1, 2, 1, None), "0 1 2 4 3 0"),
+    "M7": ((None, 0, 2, 1, 2, 0), "0 1 3 2 4 1"),
+    "-7": ((None, 0, 2, 0, 1, 0), "0 1 3 1 2 1"),
+    "ø7": ((None, 0, 1, 0, 1, None), "0 1 3 2 4 0"),
+    "°7": ((None, 0, 1, -1, 1, None), None),
 }
 D_DIMINISHED = ((None, None, 0, 1, 3, 1), "0 0 1 2 4 3")
 D_SHAPES = {
     "": ((None, None, 0, 2, 3, 2), "0 0 1 2 3 2"),
     "-": ((None, None, 0, 2, 3, 1), "0 0 1 3 4 2"),
     "7": ((None, None, 0, 2, 1, 2), "0 0 1 3 2 4"),
+    "M7": ((None, None, 0, 2, 2, 2), "0 0 1 3 3 3"),
+    "-7": ((None, None, 0, 2, 1, 1), "0 0 1 3 2 2"),
+    "ø7": ((None, None, 0, 1, 1, 1), "0 0 1 2 2 2"),
+    "°7": ((None, None, 0, 1, 0, 1), "0 0 1 3 2 4"),
 }
 # The C and G shapes reach down from the root, so their fingers are worked out per fret.
 # C shapes have the root on the A string, G shapes on the low E string. Moved up the
@@ -107,7 +131,7 @@ def _voicings(chord):
     """The voicings of a chord as ("frets/fingers", CAGED shape or None), the CAGED shapes first."""
     root, quality = chart_common.split_chord_name(chord)
     pitch = _pitch_class(chord)
-    figure = quality in ("", "-", "7")
+    figure = quality in fretted_drawer.SHAPE_SUFFIXES
     # An open chord on C, A, G, E or D is that CAGED shape at the nut
     def name(letter):
         return fretted_drawer.shape_name(letter.lower(), quality) if figure else None
@@ -119,7 +143,16 @@ def _voicings(chord):
         voicings.setdefault(voicing, name)
 
     def add_shape(string, offsets, fingers, name):
-        add(_shape(_root_fret(pitch, SOUNDING_STRINGS[string]), offsets, fingers), name)
+        root_fret = _root_fret(pitch, SOUNDING_STRINGS[string])
+        if fingers is None:
+            # Frets below the root: move it up an octave if they would go below the nut
+            if root_fret + min(o for o in offsets if o is not None) < 1:
+                root_fret += 12
+            fingers = fretted_drawer.assign_fingers(tuple(None if o is None else root_fret + o for o in offsets))
+            if not fingers:
+                return
+            fingers = " ".join(map(str, fingers))
+        add(_shape(root_fret, offsets, fingers), name)
 
     def add_reaching_shape(string, offsets, name):
         """A shape with frets below its root, which must sit at the 3rd fret or higher.
@@ -165,7 +198,7 @@ def parse_voicing(voicing):
 def _build():
     voicings = {}
     for root in ("c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"):
-        for quality in ("", "-", "7", "+", "°"):
+        for quality in chart_common.QUALITIES:
             voicings[root + quality] = _voicings(root + quality)
     return voicings
 
