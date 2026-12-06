@@ -42,6 +42,7 @@ Unzip it and start `ChordSwitcher`. The app isn't signed, so your system warns y
 - **Chord figures first**: the shapes players slide along the neck, such as the banjo's F, A and D shapes or the guitar's CAGED shapes, come first, each in its own colour.
 - **Depth on the neck**: practise low, middle or high on the fretboard, or any two of them together.
 - **Piano inversions**: practise root position and any of the 1st, 2nd and 3rd inversions.
+- **MIDI keyboard**: on the piano, plug in a keyboard and the app checks the chord you play, moves on once it's right, and times how fast you switch.
 - **Chord kinds**: major, minor, seventh, augmented and diminished, in all twelve keys.
 - **A clean, modern window** built with [Flet](https://flet.dev): light and dark mode, charts that rearrange to fit the window as you resize it, and keyboard shortcuts.
 
@@ -95,7 +96,26 @@ The menu has two cards. **Practice** sets up the session and **Chords** picks th
 | Show chart | Draws each chord on the instrument. Without it, only the chord name is shown, large |
 | Chords | Major, minor, seventh, augmented and diminished. Pick at least one |
 
-Press **Enter** to start and **Escape** to go back to the menu, which keeps your settings. The button at the top right of the menu switches between light and dark mode.
+Press **Enter** to start and **Escape** to go back to the menu. The button at the top right of the menu switches between light and dark mode.
+
+The app saves your settings as you change them and starts with them next time. They are in `%APPDATA%\ChordSwitcher\settings.json` on Windows, `~/Library/Application Support/ChordSwitcher/settings.json` on macOS and `~/.config/ChordSwitcher/settings.json` on Linux. Delete the file to go back to the defaults.
+
+### Playing on a MIDI keyboard
+
+With the piano picked, the menu has MIDI settings. Connect a keyboard over USB, or pair it over Bluetooth, and pick it under **MIDI keyboard**. The app remembers it, connects to it whenever it is plugged in, and keeps running when it is unplugged. The line under the menu says whether it's connected.
+
+| Setting | What it does |
+|---|---|
+| MIDI keyboard | The input to listen to, or None. It lists the inputs there now, and the one you picked even while it's away |
+| Next chord | **Played or timer**: the next chord comes once you play this one, or when the time is up. **When played**: it waits until you play the chord, without a timer. **Timer only**: it changes on the timer, and the app only checks what you play |
+| Strict | Off, any octave, inversion and doubled notes count. On, each note must be played once, with the lowest note of the inversion shown in the bass |
+| Sustain pedal counts | Off, only the keys you hold count. On, notes the sustain pedal holds count too, until you lift it |
+
+While practising, the line under the chord shows the notes you play: a tick and the time it took when the chord is right, the notes still missing, or what's wrong, such as a note outside the chord or another chord altogether. A note only counts as wrong once your hands have settled, so a slightly rolled chord isn't marked wrong halfway. The top bar counts the chords you played and your average time from a chord appearing to playing it. A chord the timer moves past before you play it counts as missed.
+
+Notes played within 80 milliseconds of each other count as one chord, even if you let go of the first ones early. To change that, set `roll_window` in the settings file, in milliseconds, up to 500.
+
+On Windows, Bluetooth MIDI keyboards show up too, such as a Kawai ES120 paired in the Bluetooth settings. The usual MIDI library, rtmidi2, can't see them there, so the app also asks the newer Windows MIDI API through the `winrt` packages, which install only on Windows. A keyboard both can see is listed once. On macOS and Linux, a Bluetooth keyboard shows up when the system makes it a MIDI input. Without a keyboard, or on a system without MIDI, the app works as before.
 
 ### Reading a chart
 
@@ -148,13 +168,16 @@ git push origin v1.0.0
 build.py                Builds the executable
 src/
   chord_loop.py         The app: menu, practice view and timer, built with Flet
+  settings.py           The menu's settings, and the file that keeps them between runs
+  chord_detect.py       Which chord the MIDI notes make, and whether it's the one asked for
+  midi_input.py         The connection to a MIDI keyboard, with rtmidi2, and WinRT for Bluetooth on Windows
   piano_drawer.py       Piano charts: a three-octave keyboard with inversions
   guitar_drawer.py      Guitar charts: open chords and the CAGED shapes
   fretted_drawer.py     Banjo, tenor banjo and ukulele charts in any tuning, and the chord figures
   chart_common.py       What every chart shares: chord spelling, the card, the staff, fonts and colours
   banjo_voicings.py     Hand-picked voicings for the open-G banjo
   assets/fonts/         DejaVu Sans and DejaVu Sans Bold, for systems without the usual fonts and for the ♯, ♭ and other chord symbols
-tests/                  Checks every chord shape on every instrument
+tests/                  Checks every chord shape on every instrument, the MIDI chord detection and the settings file
 ```
 
 The charts are [Pillow](https://python-pillow.org/) images, drawn at four times their size and scaled down for smooth edges. The app draws the next chord in the background while the current one is showing, crops the chart to what is drawn, and picks the number of columns that makes the cards largest in the window.
@@ -175,7 +198,7 @@ The voicings, fingers, staff and tab follow from that. To show chord figures for
 
 ## Tests
 
-The tests check every chord in every tuning: that each shape plays only notes of its chord and holds the root and third, that its fingers can be held, that each chord figure appears wherever it makes the chord, that standard open chords from chord charts are there, and that related tunings give the same shapes. They run on GitHub for every pull request and every push to `main`. They only cover the chart drawers, not the app window, and give the same results on every system, so they run on Linux only.
+The tests check every chord in every tuning: that each shape plays only notes of its chord and holds the root and third, that its fingers can be held, that each chord figure appears wherever it makes the chord, that standard open chords from chord charts are there, and that related tunings give the same shapes. They also check the MIDI chord detection (every chord in every inversion and octave, missing and extra notes, strict mode, rolled chords and the sustain pedal), connecting to a keyboard and plugging it in again, with a stand-in for the MIDI library, and saving and loading the settings. They run on GitHub for every pull request and every push to `main`. They don't cover the app window or a real keyboard, and give the same results on every system, so they run on Linux only.
 
 ```sh
 pip install -r requirements-dev.txt
@@ -186,7 +209,7 @@ pytest
 
 - Minor and seventh figures for the double-C banjo
 - More instruments, such as mandolin and bass, and more guitar tunings, such as drop D and DADGAD
-- MIDI input to check the chord you play
+- Stats over time for MIDI practice: accuracy and switch time per chord pair
 
 ## Sources and further reading
 

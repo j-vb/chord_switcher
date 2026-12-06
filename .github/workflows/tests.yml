@@ -1,7 +1,8 @@
 name: Tests
 
-# The tests check the chord logic in the chart drawers, which is plain Python
-# and gives the same results on every system, so one system is enough.
+# The tests check the chord logic in the chart drawers, the MIDI chord detection
+# and the settings file, which is plain Python and gives the same results on
+# every system, so one system is enough.
 # The build workflows check the app on Windows, macOS and Linux.
 # Runs on pull requests and on pushes to main, so a pull request branch
 # isn't tested twice.
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      # The tests cover the chart drawers, which only need Pillow
+      # The tests only need Pillow: the MIDI tests use a stand-in for the MIDI library
       - name: Install dependencies
         run: pip install "pillow>=10" "pytest>=8"
       - name: Run tests

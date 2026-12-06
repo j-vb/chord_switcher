@@ -2,7 +2,8 @@
 
 The menu picks an instrument and the kinds of chord, and the practice view shows
 a random chord every few seconds, with its chart when help is on. The charts are
-drawn by the drawer modules as Pillow images.
+drawn by the drawer modules as Pillow images. On the piano, a MIDI keyboard can
+check the chord played and move on once it is right.
 """
 import asyncio
 import io
@@ -14,27 +15,23 @@ import flet as ft
 from PIL import Image, ImageChops
 
 import chart_common
+import chord_detect
 import fretted_drawer
-import guitar_drawer
+import midi_input
 import piano_drawer
-
-# The kinds of chord, each with an example of how it is written
-CHORD_KINDS = {"Major": "", "Minor": "-", "Seventh": "7", "Augmented": "+", "Diminished": "°"}
-ROOTS = ["c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"]
-
-# The module that draws the chords of each instrument, in the order of the menu
-DRAWERS = {"Piano": piano_drawer, "Guitar": guitar_drawer,
-           **{name: fretted_drawer for name in fretted_drawer.INSTRUMENTS}}
-FRETBOARD_DRAWERS = (guitar_drawer, fretted_drawer)  # These take a depth
+from settings import (
+    ADVANCE_MODES, CHORD_KINDS, DEPTH_LABELS, DRAWERS, FRETBOARD_DRAWERS, MAX_INTERVAL, MIN_INTERVAL, Settings,
+)
 
 # Short names for the menus
 INVERSION_LABELS = ("Root", "1st", "2nd", "3rd")
-DEPTH_LABELS = {"All": "All", "Low (1–5)": "Low 1–5", "Mid (6–10)": "Mid 6–10", "High (11+)": "High 11+"}
+NO_MIDI = "off"  # The MIDI menu's key for no input
 
 ACCENT = chart_common.ACCENT  # The charts' highlight colour, used as the app's seed colour
 CHART_BG = chart_common.PAGE
-MIN_INTERVAL, MAX_INTERVAL = 1, 30  # Seconds between chords
 TICK = 0.03  # Seconds between timer updates
+CORRECT_HOLD = 0.4  # Seconds a correctly played chord stays before the next one
+MIDI_REFRESH = 1.0  # Seconds between updates of the MIDI inputs in the menu
 RELAYOUT_DELAY = 0.3  # Seconds after the last resize before the chart is drawn again
 # Fonts don't all have the sharp, flat and other chord symbols, so a bundled one fills in
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -46,6 +43,7 @@ PRACTICE_PADDING = 36  # Around the practice view, left and right
 CHART_PADDING = 12  # Inside the panel around the chart
 # Height in the practice view that isn't the chart: bar, chord name, timer and gaps
 PRACTICE_CHROME = 270
+FEEDBACK_HEIGHT = 34  # The line under the chord name that shows what the MIDI keyboard plays
 MIN_WINDOW_SIZE = (820, 640)
 
 
@@ -63,45 +61,6 @@ def chart_png(image):
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     return buffer.getvalue()
-
-
-class Settings:
-    """What the menu sets. It outlives the views, so going back keeps it."""
-
-    def __init__(self):
-        self.instrument = "Piano"
-        self.tunings = {}  # Instrument -> the name of its picked tuning, when it has several
-        self.depth = ("All",)  # "All", or one or two parts of the neck
-        self.inversions = {0}
-        self.interval = 3
-        self.show_help = True
-        self.kinds = {"Major"}
-
-    @property
-    def drawer(self):
-        return DRAWERS[self.instrument]
-
-    def tunings_of(self):
-        """The tunings to choose from for the instrument; empty when it has one or none."""
-        tunings = fretted_drawer.INSTRUMENTS.get(self.instrument, ())
-        return tunings if len(tunings) > 1 else ()
-
-    @property
-    def tuning(self):
-        tunings = fretted_drawer.INSTRUMENTS.get(self.instrument)
-        return self.tunings.get(self.instrument, tunings[0].name) if tunings else None
-
-    def chords(self):
-        return [root + CHORD_KINDS[kind] for kind in CHORD_KINDS if kind in self.kinds for root in ROOTS]
-
-    def caption(self):
-        """The instrument and its options, shown at the top of the practice view."""
-        parts = [self.instrument]
-        if self.tunings_of():
-            parts.append(self.tuning)
-        if self.drawer in FRETBOARD_DRAWERS and self.depth != ("All",):
-            parts.append(" + ".join(DEPTH_LABELS[name] for name in self.depth))
-        return "  ·  ".join(parts)
 
 
 class Chord:
@@ -169,14 +128,31 @@ def segments(values, labels):
     return [ft.Segment(value=str(value), label=ft.Text(label)) for value, label in zip(values, labels)]
 
 
+def switch_row(title, text, value, on_change, top=26):
+    """A setting that is on or off, with a line about what it does."""
+    return ft.Container(
+        content=ft.Row(
+            [ft.Column([ft.Text(title, size=16, weight=ft.FontWeight.W_600),
+                        ft.Text(text, size=13, color=ft.Colors.ON_SURFACE_VARIANT)],
+                       spacing=2, expand=True),
+             ft.Switch(value=value, on_change=on_change)],
+        ),
+        margin=ft.Margin.only(top=top),
+    )
+
+
 class App:
     def __init__(self, page: ft.Page):
         self.page = page
-        self.settings = Settings()
+        self.settings = Settings.load()
         self.session = 0  # Raised when a practice session ends, which stops its timer
         self.last_chord = None
         self.shown = None  # The Chord on screen
         self.resizes = 0  # Counts window resizes, so only the last one redraws the chart
+        self.switches = []  # Per chord of this session: seconds until it was played, or None when it wasn't
+        self.midi = midi_input.MidiInput(chord_detect.HeldNotes())
+        self.apply_midi()
+        self.midi.start()
 
         page.title = "Chord Switcher"
         page.theme_mode = ft.ThemeMode.SYSTEM
@@ -197,6 +173,7 @@ class App:
             expand=True,
         )
         page.add(ft.SafeArea(self.root, expand=True))
+        page.run_task(self.watch_midi, self.session)
 
     # Navigation
 
@@ -207,13 +184,47 @@ class App:
     def open_menu(self):
         self.session += 1
         self.show(self.menu_view())
+        self.page.run_task(self.watch_midi, self.session)
 
     def start(self):
         if not self.settings.chords():
             return
+        self.settings.save()
         self.session += 1
+        self.switches = []
         self.show(self.practice_view())
         self.page.run_task(self.practice, self.session)
+
+    def apply_midi(self):
+        """Pass the MIDI settings on to the connection."""
+        s = self.settings
+        self.midi.want(s.midi_device)
+        self.midi.configure(s.roll_window / 1000, s.sustain)
+
+    def midi_on(self):
+        """Whether practice uses MIDI: on the piano, with an input picked and a MIDI system to find it."""
+        return self.settings.uses_midi and self.midi.available
+
+    def listening(self):
+        """Whether the chords played on a MIDI keyboard count now."""
+        return self.midi_on() and self.midi.status() == midi_input.CONNECTED
+
+    def midi_status(self):
+        """A short line about the MIDI connection, for the menu and the practice view."""
+        status = self.midi.status()
+        if status == midi_input.UNAVAILABLE:
+            return f"MIDI is not available: {self.midi.error}"
+        if status == midi_input.OFF:
+            return "No MIDI keyboard: the chords change on the timer"
+        if status == midi_input.WAITING:
+            return f"Waiting for {self.settings.midi_device}. Plug it in, or pick another input"
+        return f"Connected to {self.midi.connected}"
+
+    def short_midi_status(self):
+        """The MIDI connection in a few words, for the practice view."""
+        if self.midi.status() == midi_input.WAITING:
+            return f"Waiting for {self.settings.midi_device}"
+        return self.score()
 
     def on_key(self, e: ft.KeyboardEvent):
         if e.key == "Escape" and isinstance(self.root.content.data, Practice):
@@ -262,6 +273,7 @@ class App:
             if not picked or picked == set(parts):
                 picked = {"All"}
             s.depth = tuple(name for name in chart_common.DEPTHS if name in picked)
+            s.save()
             if picked != clicked:
                 # The button keeps its own selection when changed from its event, so a new one replaces it
                 depth_field.controls[1] = depth_button()
@@ -278,22 +290,30 @@ class App:
             )
 
         depth_field = field("How deep on the fretboard", depth_button())
+        def pick_inversions(e):
+            s.inversions = {int(v) for v in e.control.selected}
+            s.save()
+
         inversion_field = field("Inversions", ft.SegmentedButton(
             segments=segments(range(4), INVERSION_LABELS),
             selected=[str(n) for n in sorted(s.inversions)],
             allow_multiple_selection=True,
-            on_change=lambda e: setattr(s, "inversions", {int(v) for v in e.control.selected}),
+            on_change=pick_inversions,
         ))
+        midi_fields = self.midi_fields()
 
         # A tuning switch for instruments with more than one common tuning
         tuning_field = field("Tuning", ft.Container())
 
         def pick_tuning(e):
             s.tunings[s.instrument] = e.control.selected[0]
+            s.save()
 
         def show_instrument_options():
             depth_field.visible = s.drawer in FRETBOARD_DRAWERS
             inversion_field.visible = s.drawer is piano_drawer
+            for control in midi_fields:
+                control.visible = s.drawer is piano_drawer
             tunings = s.tunings_of()
             tuning_field.visible = bool(tunings)
             if tunings:
@@ -307,6 +327,7 @@ class App:
 
         def pick_instrument(e):
             s.instrument = e.control.value
+            s.save()
             show_instrument_options()
             self.page.update()
 
@@ -317,6 +338,7 @@ class App:
 
         def set_interval(e):
             s.interval = int(e.control.value)
+            s.save()
             interval_text.value = f"{s.interval} s"
             interval_text.update()
 
@@ -330,17 +352,9 @@ class App:
 
         def set_help(e):
             s.show_help = e.control.value
+            s.save()
 
-        help_row = ft.Container(
-            content=ft.Row(
-                [ft.Column([ft.Text("Show chart", size=16, weight=ft.FontWeight.W_600),
-                            ft.Text("Draw each chord on the instrument", size=13,
-                                    color=ft.Colors.ON_SURFACE_VARIANT)],
-                           spacing=2, expand=True),
-                 ft.Switch(value=s.show_help, on_change=set_help)],
-            ),
-            margin=ft.Margin.only(top=26),
-        )
+        help_row = switch_row("Show chart", "Draw each chord on the instrument", s.show_help, set_help)
 
         practice = card(
             "Practice",
@@ -357,12 +371,14 @@ class App:
             inversion_field,
             field("Change chord every", interval),
             help_row,
+            *midi_fields,
             expand=3,
         )
 
         def kind_chip(kind):
             def toggle(e):
                 (s.kinds.add if e.control.selected else s.kinds.discard)(kind)
+                s.save()
                 refresh_start()
                 self.page.update()
 
@@ -411,6 +427,82 @@ class App:
             data="menu",
         )
 
+    def midi_options(self):
+        """The MIDI menu's choices: no input, the inputs there now, and the picked one if it isn't."""
+        names = list(self.midi.ports)
+        picked = self.settings.midi_device
+        if picked is not None and picked not in names:
+            names.append(picked)
+        return [ft.DropdownOption(key=NO_MIDI, text="None"),
+                *[ft.DropdownOption(key=name, text=name) for name in names]]
+
+    def midi_fields(self):
+        """The MIDI settings of the menu, for the piano."""
+        s = self.settings
+        status = ft.Text(self.midi_status(), size=13, color=ft.Colors.ON_SURFACE_VARIANT)
+        device = ft.Dropdown(
+            options=self.midi_options(),
+            value=s.midi_device or NO_MIDI,
+            width=320,
+            menu_height=300,
+            border_radius=14,
+            disabled=not self.midi.available,
+        )
+        self.midi_menu = (device, status, list(self.midi.ports))
+
+        def pick_device(e):
+            s.midi_device = None if e.control.value == NO_MIDI else e.control.value
+            s.save()
+            self.apply_midi()
+            self.midi.refresh()
+            status.value = self.midi_status()
+            self.page.update()
+
+        def pick_advance(e):
+            s.advance = e.control.selected[0]
+            s.save()
+
+        def set_strict(e):
+            s.strict = e.control.value
+            s.save()
+
+        def set_sustain(e):
+            s.sustain = e.control.value
+            s.save()
+            self.apply_midi()
+
+        device.on_select = pick_device
+        return [
+            field("MIDI keyboard", ft.Column([device, status], spacing=6), top=30),
+            field("Next chord, with a MIDI keyboard", ft.SegmentedButton(
+                segments=segments(ADVANCE_MODES, ADVANCE_MODES.values()),
+                selected=[s.advance],
+                show_selected_icon=False,
+                on_change=pick_advance,
+            )),
+            switch_row("Strict", "Each note once, in the inversion shown", s.strict, set_strict, top=22),
+            switch_row("Sustain pedal counts", "Notes the pedal holds are part of the chord", s.sustain,
+                       set_sustain, top=18),
+        ]
+
+    async def watch_midi(self, session):
+        """Keep the menu's MIDI inputs and status up to date while it is open."""
+        while session == self.session:
+            await asyncio.sleep(MIDI_REFRESH)
+            if session != self.session or self.root.content.data != "menu":
+                return
+            device, status, ports = self.midi_menu
+            changed = False
+            if self.midi.ports != ports:
+                device.options = self.midi_options()
+                self.midi_menu = (device, status, list(self.midi.ports))
+                changed = True
+            if status.value != self.midi_status():
+                status.value = self.midi_status()
+                changed = True
+            if changed:
+                self.page.update()
+
     # The practice view
 
     def practice_view(self):
@@ -428,20 +520,30 @@ class App:
         view.progress = ft.ProgressBar(value=0, bar_height=8, border_radius=8,
                                        bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST)
         view.title_size = 64 if s.show_help else 180
+        # What the MIDI keyboard plays, and how the session goes
+        view.feedback = ft.Text("", size=20, weight=ft.FontWeight.W_600, style=SYMBOLS,
+                                color=ft.Colors.ON_SURFACE_VARIANT, visible=self.midi_on())
+        view.score = ft.Text(self.short_midi_status(), size=14, weight=ft.FontWeight.W_600)
+
+        def pill(text, visible=True):
+            return ft.Container(
+                content=text,
+                padding=ft.Padding.symmetric(horizontal=16, vertical=8),
+                border_radius=999,
+                bgcolor=ft.Colors.SECONDARY_CONTAINER,
+                visible=visible,
+            )
 
         top_bar = ft.Row(
             [ft.IconButton(icon=ft.Icons.ARROW_BACK_ROUNDED, tooltip="Back (Esc)",
                            on_click=lambda _: self.open_menu()),
-             ft.Container(
-                 content=ft.Text(s.caption(), size=14, weight=ft.FontWeight.W_600),
-                 padding=ft.Padding.symmetric(horizontal=16, vertical=8),
-                 border_radius=999,
-                 bgcolor=ft.Colors.SECONDARY_CONTAINER,
-             )],
+             ft.Row([pill(view.score, self.midi_on()),
+                     pill(ft.Text(s.caption(), size=14, weight=ft.FontWeight.W_600))],
+                    spacing=10)],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         )
 
-        middle = [view.title, view.subtitle]
+        middle = [view.title, view.subtitle, view.feedback]
         if s.show_help:
             # The panel hugs the chart, which shrinks to fit the space it gets
             middle.append(ft.Container(
@@ -483,8 +585,9 @@ class App:
         """The width and height the chart has in the practice view, from the window's size."""
         width = self.page.width or WINDOW_SIZE[0]
         height = self.page.height or WINDOW_SIZE[1]
+        chrome = PRACTICE_CHROME + (FEEDBACK_HEIGHT if self.midi_on() else 0)
         return (max(200, width - 2 * PRACTICE_PADDING - 2 * CHART_PADDING),
-                max(150, height - PRACTICE_CHROME - 2 * CHART_PADDING))
+                max(150, height - chrome - 2 * CHART_PADDING))
 
     async def next_chord(self):
         """Pick and draw the next chord, off the main thread as drawing takes a moment."""
@@ -530,8 +633,9 @@ class App:
             view.chart.visible = True
 
     async def practice(self, session):
-        """Show a new chord every interval until the session ends."""
+        """Show a new chord every interval, or once it is played on a MIDI keyboard, until the session ends."""
         view = self.root.content.data
+        s = self.settings
         upcoming = asyncio.ensure_future(self.next_chord())
         while session == self.session:
             chord = await upcoming
@@ -540,14 +644,71 @@ class App:
             self.show_chord(view, chord)
             upcoming = asyncio.ensure_future(self.next_chord())
             started = time.monotonic()
+            played = None  # Seconds after showing that the chord was played right
             while session == self.session:
-                elapsed = time.monotonic() - started
-                view.progress.value = min(1, elapsed / self.settings.interval)
+                now = time.monotonic()
+                elapsed = now - started
+                listening = self.listening()
+                if self.midi_on():
+                    notes, match = self.midi.judge(chord.name, chord.inversion, s.strict)
+                    if listening and played is None and match.status == chord_detect.CORRECT:
+                        played = elapsed
+                    self.show_feedback(view, chord, notes, match, played, listening)
+                # Waiting for the chord needs a keyboard to play it on; without one the timer runs
+                timed = s.advance != "played" or not listening
+                view.progress.value = min(1, elapsed / s.interval) if timed else 0
                 self.page.update()
-                if elapsed >= self.settings.interval:
+                if played is not None and s.advance != "timer" and elapsed - played >= CORRECT_HOLD:
+                    break
+                if timed and elapsed >= s.interval:
                     break
                 await asyncio.sleep(TICK)
+            if session == self.session and (played is not None or self.listening()):
+                self.switches.append(played)
         upcoming.cancel()
+
+    def show_feedback(self, view, chord, notes, match, played, listening):
+        """Show the notes played and what is right or wrong about them, and the session's score."""
+        names = "  ".join(chord_detect.note_name(note, chord.name) for note in notes)
+        color = ft.Colors.ON_SURFACE_VARIANT
+        if played is not None:
+            text, color = f"✓  {chart_common.chord_title(chord.name)}  ·  {played:.1f} s", ft.Colors.GREEN
+        elif not listening:
+            text = ""
+        elif match.status == chord_detect.SILENT:
+            text = "Play the chord"
+        elif match.status == chord_detect.INCOMPLETE:
+            missing = ", ".join(chord_detect.note_name(pc, chord.name) for pc in match.missing)
+            text = f"{names}   ·   missing {missing}"
+        elif match.status == chord_detect.WRONG:
+            text, color = f"{names}   ·   {self.mistake(chord, notes, match)}", ft.Colors.ERROR
+        else:
+            text = names
+        view.feedback.value = text
+        view.feedback.color = color
+        view.score.value = self.short_midi_status()
+
+    @staticmethod
+    def mistake(chord, notes, match):
+        """What is wrong about a chord played."""
+        if match.extra:
+            found = chord_detect.name_chord(notes)
+            if found:
+                return f"that's {chart_common.chord_title(found[0])}"
+            return "not in the chord: " + ", ".join(chord_detect.note_name(pc) for pc in match.extra)
+        if match.doubled:
+            return "play each note once"
+        return f"play the {piano_drawer.INVERSION_NAMES[chord.inversion].lower()}"
+
+    def score(self):
+        """How many chords of the session were played, and how fast on average."""
+        times = [seconds for seconds in self.switches if seconds is not None]
+        if not self.switches:
+            return "Play each chord on your keyboard"
+        text = f"{len(times)} of {len(self.switches)} played"
+        if times:
+            text += f"  ·  {sum(times) / len(times):.1f} s on average"
+        return text
 
 
 class Practice:
@@ -557,6 +718,8 @@ class Practice:
     chart: ft.Image
     progress: ft.ProgressBar
     title_size: int
+    feedback: ft.Text
+    score: ft.Text
 
 
 def main(page: ft.Page):

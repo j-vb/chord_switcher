@@ -8,17 +8,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SRC = Path("src")
 NAME = "ChordSwitcher"
+# Bluetooth MIDI on Windows. midi_input imports these only when it runs, and they
+# load each other the same way, so PyInstaller is told about them.
+WINRT = ["winrt.runtime", "winrt.system", "winrt.windows.devices.enumeration", "winrt.windows.devices.midi",
+         "winrt.windows.foundation", "winrt.windows.foundation.collections", "winrt.windows.storage.streams"]
 
 
 def main():
-    for module in ("flet_cli", "flet_desktop", "PyInstaller", "PIL"):
+    modules = ["flet_cli", "flet_desktop", "PyInstaller", "PIL", "rtmidi2"]
+    if sys.platform == "win32":
+        modules += WINRT
+    for module in modules:
         if importlib.util.find_spec(module) is None:
             sys.exit(f"{module} is missing. Run: \"{sys.executable}\" -m pip install "
                      f"-r \"{ROOT / 'requirements.txt'}\" \"flet[cli]\" pyinstaller")
 
+    hidden = ["--hidden-import", *WINRT] if sys.platform == "win32" else []
     result = subprocess.run(
         [sys.executable, "-m", "flet_cli.cli", "pack", str(SRC / "chord_loop.py"), "--name", NAME, "--yes",
-         "--add-data", f"{SRC / 'assets'}{os.pathsep}assets"],
+         "--add-data", f"{SRC / 'assets'}{os.pathsep}assets", *hidden],
         cwd=ROOT,
     )
     if result.returncode != 0:
