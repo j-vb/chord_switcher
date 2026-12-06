@@ -5,8 +5,14 @@ one when it appears and closes it when it goes, so a keyboard can come and go
 while the app runs. The messages go to a chord_detect.HeldNotes. Without a MIDI
 library or a MIDI system, as on a Linux box without sound, the app works as
 before and the menu says why MIDI is off.
+
+On Windows, rtmidi2 uses the old MIDI API, which can't see Bluetooth MIDI. The
+inputs only the newer Windows API (WinRT) sees, such as a piano paired over
+Bluetooth, are added to the list through the winrt packages.
 """
+import asyncio
 import re
+import sys
 import threading
 import time
 
@@ -22,11 +28,146 @@ CONNECTED = "connected"
 
 
 def default_input():
+    """The MIDI input for this system, which raises when it has no MIDI.
+
+    rtmidi2 everywhere, and on Windows also WinRT for Bluetooth MIDI. When only one of
+    them works, that one is used on its own.
+    """
+    inputs, errors = [], []
+    makers = [rtmidi_input] + ([WinRTInput] if sys.platform == "win32" else [])
+    for make in makers:
+        try:
+            inputs.append(make())
+        except Exception as error:
+            errors.append(error)
+    if not inputs:
+        raise errors[0]
+    return inputs[0] if len(inputs) == 1 else CombinedInput(inputs)
+
+
+def rtmidi_input():
     """A MIDI input from rtmidi2, which raises when the system has no MIDI."""
     import rtmidi2
     midi_in = rtmidi2.MidiIn("Chord Switcher")
     midi_in.ignore_types(midi_sysex=True, midi_time=True, midi_sense=True)
     return midi_in
+
+
+def _wait(operation):
+    """The result of a WinRT async operation, waited for on a thread of its own.
+
+    The thread has its own event loop, so this works from Flet's event loop too.
+    """
+    result = {}
+
+    def run():
+        async def get():
+            return await operation
+        try:
+            result["value"] = asyncio.run(get())
+        except BaseException as error:
+            result["error"] = error
+
+    thread = threading.Thread(target=run, name="winrt-midi", daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in result:
+        raise result["error"]
+    return result["value"]
+
+
+class WinRTInput:
+    """A MIDI input through the Windows Runtime MIDI API, with the same interface as rtmidi2's MidiIn.
+
+    This API also sees Bluetooth MIDI devices, which rtmidi2 can't on Windows.
+    """
+
+    def __init__(self):
+        from winrt.windows.devices.enumeration import DeviceInformation
+        from winrt.windows.devices.midi import MidiInPort
+        self._find = DeviceInformation.find_all_async_aqs_filter
+        self._from_id = MidiInPort.from_id_async
+        self._selector = MidiInPort.get_device_selector()
+        self._ids = []  # The device ids of the ports, in the same order
+        self._port = None
+        self._token = None
+        self.callback = None
+
+    @property
+    def ports(self):
+        devices = [(device.name, device.id) for device in _wait(self._find(self._selector))]
+        self._ids = [device_id for _, device_id in devices]
+        return [name for name, _ in devices]
+
+    def open_port(self, index):
+        self.close_port()
+        port = _wait(self._from_id(self._ids[index]))
+        if port is None:  # WinRT gives None when the device can't be opened
+            raise OSError("Could not open the MIDI input")
+        self._token = port.add_message_received(self._on_message)
+        self._port = port
+
+    def close_port(self):
+        port, self._port = self._port, None
+        if port is not None:
+            try:
+                port.remove_message_received(self._token)
+            finally:
+                port.close()
+
+    def _on_message(self, _sender, args):
+        callback = self.callback
+        if callback is not None:
+            callback(list(bytes(args.message.raw_data)), 0.0)
+
+
+class CombinedInput:
+    """Several MIDI inputs shown as one list, with the same interface as rtmidi2's MidiIn.
+
+    A port of a later input is left out when an earlier one already has a port with
+    the same base name, so a device both APIs see is listed once.
+    """
+
+    def __init__(self, inputs):
+        self.inputs = inputs
+        self._sources = []  # (input, index in that input) for each port
+        self._open = None
+
+    @property
+    def ports(self):
+        names, sources, earlier = [], [], set()
+        for source in self.inputs:
+            try:
+                ports = list(source.ports)
+            except Exception:
+                ports = []
+            for index, name in enumerate(ports):
+                if base_name(name) not in earlier:
+                    names.append(name)
+                    sources.append((source, index))
+            earlier.update(base_name(name) for name in ports)
+        self._sources = sources
+        return names
+
+    def open_port(self, index):
+        self.close_port()
+        source, source_index = self._sources[index]
+        source.open_port(source_index)
+        self._open = source
+
+    def close_port(self):
+        source, self._open = self._open, None
+        if source is not None:
+            source.close_port()
+
+    @property
+    def callback(self):
+        return self._open.callback if self._open is not None else None
+
+    @callback.setter
+    def callback(self, function):
+        if self._open is not None:
+            self._open.callback = function
 
 
 def base_name(name):

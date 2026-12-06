@@ -217,6 +217,56 @@ def test_without_midi_it_is_unavailable():
     assert midi.error == "MidiInAlsa::initialize: error creating ALSA sequencer client object."
 
 
+def test_bluetooth_inputs_are_added_to_the_list_once():
+    usb = FakeInput(["Casio USB-MIDI 0"])
+    winrt = FakeInput(["Casio USB-MIDI", "ES120 (Bluetooth MIDI IN)"])  # WinRT also sees the USB one
+    combined = midi_input.CombinedInput([usb, winrt])
+    assert combined.ports == ["Casio USB-MIDI 0", "ES120 (Bluetooth MIDI IN)"]
+
+
+def test_a_combined_input_opens_and_listens_on_the_right_one():
+    usb, winrt = FakeInput(["USB 0"]), FakeInput(["ES120 (Bluetooth MIDI IN)"])
+    combined = midi_input.CombinedInput([usb, winrt])
+    midi = midi_input.MidiInput(HeldNotes(window=0), make_input=lambda: combined,
+                                clock=iter(range(1000)).__next__)
+    midi.want("ES120 (Bluetooth MIDI IN)")
+    midi.refresh()
+    assert winrt.open == "ES120 (Bluetooth MIDI IN)" and usb.open is None
+    for message in (on(C), on(E), on(G)):
+        winrt.callback(message, 0.0)
+    assert midi.notes() == [C, E, G]
+    midi.want("USB 0")
+    midi.refresh()
+    assert usb.open == "USB 0" and winrt.open is None and winrt.callback is None
+
+
+def test_a_combined_input_skips_one_that_fails_to_list():
+    class Broken(FakeInput):
+        @property
+        def ports(self):
+            raise OSError("gone")
+
+        @ports.setter
+        def ports(self, value):
+            pass
+
+    combined = midi_input.CombinedInput([Broken(), FakeInput(["A 0"])])
+    assert combined.ports == ["A 0"]
+
+
+def test_winrt_messages_become_bytes():
+    midi_types = pytest.importorskip("winrt.windows.devices.midi")
+    winrt = midi_input.WinRTInput()
+    got = []
+    winrt.callback = lambda message, _timestamp: got.append(message)
+
+    class Args:
+        message = midi_types.MidiNoteOnMessage(0, C, 90)
+
+    winrt._on_message(None, Args)
+    assert got == [list(on(C))]
+
+
 def test_base_names():
     assert midi_input.base_name("Kawai ES120:Kawai ES120 MIDI 1 24:0") == "Kawai ES120:Kawai ES120 MIDI"
     assert midi_input.find_port("Kawai ES120 0", ["USB 0", "Kawai ES120 3"]) == 1
