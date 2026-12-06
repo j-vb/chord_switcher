@@ -43,7 +43,7 @@ Unzip it and start `ChordSwitcher`. The app isn't signed, so your system warns y
 - **Depth on the neck**: practise low, middle or high on the fretboard, or any two of them together.
 - **Piano inversions**: practise root position and any of the 1st, 2nd and 3rd inversions.
 - **MIDI keyboard**: on the piano, plug in a keyboard and the app checks the chord you play, moves on once it's right, and times how fast you switch.
-- **Chord kinds**: major, minor, seventh, augmented and diminished, in all twelve keys.
+- **Chord kinds**: major, minor, augmented, diminished and five kinds of seventh (dominant, major, minor, half-diminished and diminished), in all twelve keys.
 - **A clean, modern window** built with [Flet](https://flet.dev): light and dark mode, charts that rearrange to fit the window as you resize it, and keyboard shortcuts.
 
 ## Instruments
@@ -91,10 +91,11 @@ The menu has two cards. **Practice** sets up the session and **Chords** picks th
 | Instrument | The instrument to practise on |
 | Tuning | Shown for instruments with more than one common tuning |
 | How deep on the fretboard | All, or one or two of Low (frets 1–5), Mid (6–10) and High (11+). Picking all three switches back to All |
-| Inversions | For the piano: any of root position and the 1st, 2nd and 3rd inversion. Each chord gets a random one of them |
+| Inversions | For the piano: any of root position and the 1st, 2nd and 3rd inversion, or All. Each chord gets a random one of them, and a triad shows a 3rd as its 2nd |
 | Change chord every | 1 to 30 seconds |
 | Show chart | Draws each chord on the instrument. Without it, only the chord name is shown, large |
-| Chords | Major, minor, seventh, augmented and diminished. Pick at least one |
+| Chords | Major, minor, augmented, diminished and seventh. Pick at least one |
+| Kinds of seventh | Shown under Seventh: dominant (C⁷), major (Cmaj⁷), minor (Cm⁷), half-diminished (Cø⁷) and diminished (C°⁷). Seventh on its own means dominant |
 
 Press **Enter** to start and **Escape** to go back to the menu. The button at the top right of the menu switches between light and dark mode.
 
@@ -143,6 +144,8 @@ Players learn a few chord figures per instrument and slide them up and down the 
 Most figures are named after the chord they make at the nut or low on the neck. The baritone ukulele shares the ukulele's shapes, and the Irish tenor banjo the standard one's, each a fifth apart, so the names shift accordingly. On the guitar, the C7-shape leaves out the high E string and the Gm-shape the two highest strings when moved up the neck, as chord guides teach them, since the full forms need five fingers.
 
 Augmented chords have one figure on every instrument, the **Aug-shape**: the augmented chord at the nut. An augmented chord is symmetrical, so its shape makes the next augmented chord four frets higher and appears every four frets. Diminished chords, which the app plays as three-note triads, have no standard figures, and neither have minor and seventh chords on the double-C banjo, so their shapes are drawn in one colour.
+
+The other sevenths have figures on the guitar only, from the E, A and D shapes: the major seventh as Emaj7, Amaj7 and Dmaj7 shapes and the minor seventh as Em7, Am7 and Dm7 shapes. The half-diminished and diminished sevenths get the same three movable shapes, which have no standard names, so they are grey. On the other instruments every seventh is worked out from its notes and drawn grey. A diminished seventh has the same notes from four roots, so on a MIDI keyboard it is named after its lowest note.
 
 ## Building a standalone app
 
@@ -208,6 +211,7 @@ pytest
 ## Roadmap
 
 - Minor and seventh figures for the double-C banjo
+- Figures for the major and minor seventh on the banjos and ukuleles, and the rarer sevenths: minor-major, augmented and augmented major
 - More instruments, such as mandolin and bass, and more guitar tunings, such as drop D and DADGAD
 - Stats over time for MIDI practice: accuracy and switch time per chord pair
 
