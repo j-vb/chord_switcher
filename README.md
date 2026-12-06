@@ -102,11 +102,11 @@ The app saves your settings as you change them and starts with them next time. T
 
 ### Playing on a MIDI keyboard
 
-With the piano picked, the menu has MIDI settings. Connect a keyboard over USB and pick it under **MIDI keyboard**. The app remembers it, connects to it whenever it is plugged in, and keeps running when it is unplugged. The line under the menu says whether it's connected.
+With the piano picked, the menu has MIDI settings. Connect a keyboard over USB, or pair it over Bluetooth, and pick it under **MIDI keyboard**. The app remembers it, connects to it whenever it is plugged in, and keeps running when it is unplugged. The line under the menu says whether it's connected.
 
 | Setting | What it does |
 |---|---|
-| MIDI keyboard | The input to listen to, or None |
+| MIDI keyboard | The input to listen to, or None. It lists the inputs there now, and the one you picked even while it's away |
 | Next chord | **Played or timer**: the next chord comes once you play this one, or when the time is up. **When played**: it waits until you play the chord, without a timer. **Timer only**: it changes on the timer, and the app only checks what you play |
 | Strict | Off, any octave, inversion and doubled notes count. On, each note must be played once, with the lowest note of the inversion shown in the bass |
 | Sustain pedal counts | Off, only the keys you hold count. On, notes the sustain pedal holds count too, until you lift it |
@@ -115,7 +115,7 @@ While practising, the line under the chord shows the notes you play: a tick and 
 
 Notes played within 80 milliseconds of each other count as one chord, even if you let go of the first ones early. To change that, set `roll_window` in the settings file, in milliseconds, up to 500.
 
-USB keyboards are the tested way. Bluetooth MIDI keyboards often don't show up on Windows without extra software. Without a keyboard, or on a system without MIDI, the app works as before.
+On Windows, Bluetooth MIDI keyboards show up too, such as a Kawai ES120 paired in the Bluetooth settings. The usual MIDI library, rtmidi2, can't see them there, so the app also asks the newer Windows MIDI API through the `winrt` packages, which install only on Windows. A keyboard both can see is listed once. On macOS and Linux, a Bluetooth keyboard shows up when the system makes it a MIDI input. Without a keyboard, or on a system without MIDI, the app works as before.
 
 ### Reading a chart
 
@@ -170,7 +170,7 @@ src/
   chord_loop.py         The app: menu, practice view and timer, built with Flet
   settings.py           The menu's settings, and the file that keeps them between runs
   chord_detect.py       Which chord the MIDI notes make, and whether it's the one asked for
-  midi_input.py         The connection to a MIDI keyboard, with rtmidi2
+  midi_input.py         The connection to a MIDI keyboard, with rtmidi2, and WinRT for Bluetooth on Windows
   piano_drawer.py       Piano charts: a three-octave keyboard with inversions
   guitar_drawer.py      Guitar charts: open chords and the CAGED shapes
   fretted_drawer.py     Banjo, tenor banjo and ukulele charts in any tuning, and the chord figures
