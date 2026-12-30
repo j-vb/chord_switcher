@@ -190,7 +190,7 @@ src/
   chart_common.py       What every chart shares: chord spelling, the card, the staff, fonts and colours
   banjo_voicings.py     Hand-picked voicings for the open-G banjo
   assets/fonts/         DejaVu Sans and DejaVu Sans Bold, for systems without the usual fonts and for the ♯, ♭ and other chord symbols
-tests/                  Checks every chord shape on every instrument, the MIDI chord detection and the settings file
+tests/                  Checks every chord shape on every instrument, the MIDI chord detection, practising without the picked keyboard, and the settings file
 ```
 
 The charts are [Pillow](https://python-pillow.org/) images, drawn at four times their size and scaled down for smooth edges. The app draws the next chord in the background while the current one is showing, crops the chart to what is drawn, and picks the number of columns that makes the cards largest in the window.

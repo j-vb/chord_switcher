@@ -519,8 +519,8 @@ class App:
         def pick_device(e):
             s.midi_device = None if e.control.value == NO_MIDI else e.control.value
             s.save()
+            # Connecting is up to the MIDI thread: it can hang, as with a Bluetooth piano that is off
             self.apply_midi()
-            self.midi.refresh()
             status.value = self.midi_status()
             self.page.update()
 
