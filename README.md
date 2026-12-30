@@ -1,3 +1,5 @@
+<img src="src/assets/logo.png" alt="" width="96" align="right">
+
 # Chord Switcher
 
 A desktop app for practising chords. Pick an instrument and the kinds of chord you want to work on, and it shows a random chord every few seconds, with every way to play it drawn on the instrument.
@@ -189,6 +191,7 @@ src/
   fretted_drawer.py     Banjo, tenor banjo and ukulele charts in any tuning, and the chord figures
   chart_common.py       What every chart shares: chord spelling, the card, the staff, fonts and colours
   banjo_voicings.py     Hand-picked voicings for the open-G banjo
+  assets/logo.png       The logo, 32 by 32 pixels drawn 32 times as large, and logo.ico with it in the sizes Windows uses
   assets/fonts/         DejaVu Sans and DejaVu Sans Bold, for systems without the usual fonts and for the ♯, ♭ and other chord symbols
 tests/                  Checks every chord shape on every instrument, the MIDI chord detection, practising without the picked keyboard, and the settings file
 ```
