@@ -9,6 +9,7 @@ import asyncio
 import io
 import random
 import time
+from datetime import datetime
 from pathlib import Path
 
 import flet as ft
@@ -19,6 +20,8 @@ import chord_detect
 import fretted_drawer
 import midi_input
 import piano_drawer
+import stats
+import stats_view
 from settings import (
     ADVANCE_MODES, CHORD_KINDS, DEPTH_LABELS, SEVENTH_KINDS, DRAWERS, FRETBOARD_DRAWERS, MAX_INTERVAL, MIN_INTERVAL, Settings,
 )
@@ -145,6 +148,7 @@ class App:
     def __init__(self, page: ft.Page):
         self.page = page
         self.settings = Settings.load()
+        self.stats = stats.Stats(self.settings.path and self.settings.path.with_name(stats.FILE))
         self.session = 0  # Raised when a practice session ends, which stops its timer
         self.last_chord = None
         self.shown = None  # The Chord on screen
@@ -185,6 +189,11 @@ class App:
         self.session += 1
         self.show(self.menu_view())
         self.page.run_task(self.watch_midi, self.session)
+
+    def open_stats(self, **options):
+        """Show the results of practising on a MIDI keyboard."""
+        self.session += 1  # The menu's updates stop
+        self.show(stats_view.view(self.stats, card, SYMBOLS, self.open_menu, self.open_stats, **options))
 
     def start(self):
         if not self.settings.chords():
@@ -227,7 +236,7 @@ class App:
         return self.score()
 
     def on_key(self, e: ft.KeyboardEvent):
-        if e.key == "Escape" and isinstance(self.root.content.data, Practice):
+        if e.key == "Escape" and (self.root.content.data == "stats" or isinstance(self.root.content.data, Practice)):
             self.open_menu()
         elif e.key == "Enter" and self.root.content.data == "menu":
             self.start()
@@ -464,6 +473,8 @@ class App:
                         ft.Text("Practise recognising and playing chords.", size=16,
                                 color=ft.Colors.ON_SURFACE_VARIANT)],
                        spacing=2, expand=True),
+             ft.IconButton(icon=ft.Icons.INSIGHTS_ROUNDED, tooltip="Your progress on a MIDI keyboard",
+                           on_click=lambda _: self.open_stats()),
              ft.IconButton(icon=ft.Icons.CONTRAST_ROUNDED, tooltip="Light or dark",
                            on_click=self.toggle_theme)],
             vertical_alignment=ft.CrossAxisAlignment.START,
@@ -691,6 +702,7 @@ class App:
         """Show a new chord every interval, or once it is played on a MIDI keyboard, until the session ends."""
         view = self.root.content.data
         s = self.settings
+        previous = None  # The chord before this one
         upcoming = asyncio.ensure_future(self.next_chord())
         while session == self.session:
             chord = await upcoming
@@ -720,6 +732,8 @@ class App:
                 await asyncio.sleep(TICK)
             if session == self.session and (played is not None or self.listening()):
                 self.switches.append(played)
+                self.stats.add(stats.Result(datetime.now(), s.instrument, chord.name, previous, played and round(played, 2)))
+            previous = chord.name
         upcoming.cancel()
 
     def show_feedback(self, view, chord, notes, match, played, listening):

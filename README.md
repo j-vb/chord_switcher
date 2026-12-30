@@ -114,6 +114,14 @@ With the piano picked, the menu has MIDI settings. Connect a keyboard over USB, 
 
 While practising, the line under the chord shows the notes you play: a tick and the time it took when the chord is right, the notes still missing, or what's wrong, such as a note outside the chord or another chord altogether. A note only counts as wrong once your hands have settled, so a slightly rolled chord isn't marked wrong halfway. The top bar counts the chords you played and your average time from a chord appearing to playing it. A chord the timer moves past before you play it counts as missed.
 
+The button with the line and dots at the top of the menu shows your progress over all sessions:
+
+- how many chords you were asked for, how many you played right, and your average time
+- both per day, for the last 14 days you practised
+- the slowest chords, and the slowest changes from one chord to the next
+
+Only chords asked for while a keyboard is connected count. The results are in `practice.jsonl`, next to the settings file, and stay on your computer. **Reset** deletes them, after asking.
+
 Notes played within 80 milliseconds of each other count as one chord, even if you let go of the first ones early. To change that, set `roll_window` in the settings file, in milliseconds, up to 500.
 
 On Windows, Bluetooth MIDI keyboards show up too, such as a Kawai ES120 paired in the Bluetooth settings. The usual MIDI library, rtmidi2, can't see them there, so the app also asks the newer Windows MIDI API through the `winrt` packages, which install only on Windows. A keyboard both can see is listed once. On macOS and Linux, a Bluetooth keyboard shows up when the system makes it a MIDI input. Without a keyboard, or on a system without MIDI, the app works as before.
@@ -172,6 +180,8 @@ build.py                Builds the executable
 src/
   chord_loop.py         The app: menu, practice view and timer, built with Flet
   settings.py           The menu's settings, and the file that keeps them between runs
+  stats.py              The results of practising on a MIDI keyboard, and the file that keeps them
+  stats_view.py         The view that shows them
   chord_detect.py       Which chord the MIDI notes make, and whether it's the one asked for
   midi_input.py         The connection to a MIDI keyboard, with rtmidi2, and WinRT for Bluetooth on Windows
   piano_drawer.py       Piano charts: a three-octave keyboard with inversions
@@ -201,7 +211,7 @@ The voicings, fingers, staff and tab follow from that. To show chord figures for
 
 ## Tests
 
-The tests check every chord in every tuning: that each shape plays only notes of its chord and holds the root and third, that its fingers can be held, that each chord figure appears wherever it makes the chord, that standard open chords from chord charts are there, and that related tunings give the same shapes. They also check the MIDI chord detection (every chord in every inversion and octave, missing and extra notes, strict mode, rolled chords and the sustain pedal), connecting to a keyboard and plugging it in again, with a stand-in for the MIDI library, and saving and loading the settings. They run on GitHub for every pull request and every push to `main`. They don't cover the app window or a real keyboard, and give the same results on every system, so they run on Linux only.
+The tests check every chord in every tuning: that each shape plays only notes of its chord and holds the root and third, that its fingers can be held, that each chord figure appears wherever it makes the chord, that standard open chords from chord charts are there, and that related tunings give the same shapes. They also check the MIDI chord detection (every chord in every inversion and octave, missing and extra notes, strict mode, rolled chords and the sustain pedal), connecting to a keyboard and plugging it in again, with a stand-in for the MIDI library, and saving and loading the settings and the practice results. They run on GitHub for every pull request and every push to `main`. They don't cover the app window or a real keyboard, and give the same results on every system, so they run on Linux only.
 
 ```sh
 pip install -r requirements-dev.txt
@@ -213,7 +223,6 @@ pytest
 - Minor and seventh figures for the double-C banjo
 - Figures for the major and minor seventh on the banjos and ukuleles, and the rarer sevenths: minor-major, augmented and augmented major
 - More instruments, such as mandolin and bass, and more guitar tunings, such as drop D and DADGAD
-- Stats over time for MIDI practice: accuracy and switch time per chord pair
 
 ## Sources and further reading
 
