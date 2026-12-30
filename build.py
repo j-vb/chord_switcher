@@ -24,8 +24,11 @@ def main():
                      f"-r \"{ROOT / 'requirements.txt'}\" \"flet[cli]\" pyinstaller")
 
     hidden = ["--hidden-import", *WINRT] if sys.platform == "win32" else []
+    # Windows wants an .ico. PyInstaller turns the .png into the kind that macOS wants
+    icon = SRC / "assets" / ("logo.ico" if sys.platform == "win32" else "logo.png")
     result = subprocess.run(
         [sys.executable, "-m", "flet_cli.cli", "pack", str(SRC / "chord_loop.py"), "--name", NAME, "--yes",
+         "--icon", str(icon),
          "--add-data", f"{SRC / 'assets'}{os.pathsep}assets", *hidden],
         cwd=ROOT,
     )

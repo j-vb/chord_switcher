@@ -159,6 +159,7 @@ class App:
         self.midi.start()
 
         page.title = "Chord Switcher"
+        page.window.icon = str(ASSETS / "logo.ico")  # Only Windows shows it
         page.theme_mode = ft.ThemeMode.SYSTEM
         page.theme = ft.Theme(color_scheme_seed=ACCENT)
         page.dark_theme = ft.Theme(color_scheme_seed=ACCENT)
@@ -469,7 +470,9 @@ class App:
         refresh_start()
 
         header = ft.Row(
-            [ft.Column([ft.Text("Chord Switcher", size=36, weight=ft.FontWeight.W_800),
+            [ft.Image(src="logo.png", width=64, height=64, filter_quality=ft.FilterQuality.MEDIUM,
+                      exclude_from_semantics=True, margin=ft.Margin.only(right=8)),
+             ft.Column([ft.Text("Chord Switcher", size=36, weight=ft.FontWeight.W_800),
                         ft.Text("Practise recognising and playing chords.", size=16,
                                 color=ft.Colors.ON_SURFACE_VARIANT)],
                        spacing=2, expand=True),
